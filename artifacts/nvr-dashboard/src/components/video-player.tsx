@@ -3,6 +3,22 @@ import Hls from "hls.js";
 import { VideoOff, Loader2, RotateCcw } from "lucide-react";
 import { resolveAppUrl } from "@/lib/app-url";
 
+// Safari e la WebView dell'app Home Assistant su iPhone/iPad hanno un lettore
+// HLS nativo affidabile. Chrome e gli altri browser ora dichiarano anch'essi
+// supporto HLS ("maybe"), ma il loro lettore nativo non ritenta i segmenti non
+// ancora pronti: per loro usiamo sempre hls.js, che riprova da solo.
+function preferNativeHls(): boolean {
+  const ua = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return /AppleWebKit/i.test(ua) && !/(Chrome|Chromium|Edg|Android)\//i.test(ua);
+}
+
+// Un play() rifiutato perché il browser blocca l'autoplay, o perché una nuova
+// sorgente ha interrotto la precedente, non significa che il video sia rotto.
+function isBenignPlayRejection(error: unknown): boolean {
+  const name = error instanceof DOMException || error instanceof Error ? error.name : "";
+  return name === "NotAllowedError" || name === "AbortError";
+}
+
 interface VideoPlayerProps {
   src?: string;
   autoPlay?: boolean;
@@ -40,6 +56,7 @@ export function VideoPlayer({
     const controller = new AbortController();
     let hls: Hls | null = null;
     let mediaRecoveryAttempted = false;
+    let nativeRetryAttempted = false;
     const startupTimer = window.setTimeout(() => {
       controller.abort();
       setDetail("Il video non è partito entro 120 secondi. Premi Riprova.");
@@ -61,11 +78,36 @@ export function VideoPlayer({
       }
     };
 
+    const handlePlayRejection = (e: unknown) => {
+      if (isBenignPlayRejection(e)) {
+        console.log("Autoplay prevented:", e);
+        return;
+      }
+      markError();
+    };
+
     const markError = () => {
       if (disposed) return;
       window.clearTimeout(startupTimer);
       setError(true);
       setLoading(false);
+    };
+
+    // Il lettore nativo non ritenta: alla prima interruzione ricarichiamo la
+    // playlist una volta dopo 2 secondi prima di dichiarare l'errore.
+    const onNativeError = () => {
+      if (disposed || controller.signal.aborted) return;
+      if (nativeRetryAttempted) {
+        markError();
+        return;
+      }
+      nativeRetryAttempted = true;
+      window.setTimeout(() => {
+        if (disposed || controller.signal.aborted) return;
+        video.src = streamUrl;
+        video.load();
+        if (autoPlay) video.play().catch(handlePlayRejection);
+      }, 2000);
     };
 
     const start = async () => {
@@ -102,11 +144,10 @@ export function VideoPlayer({
             );
         }
         if (disposed || controller.signal.aborted) return;
-        if (
-          src.includes(".m3u8") &&
-          !video.canPlayType("application/vnd.apple.mpegurl") &&
-          Hls.isSupported()
-        ) {
+        const useNative =
+          preferNativeHls() &&
+          video.canPlayType("application/vnd.apple.mpegurl") !== "";
+        if (src.includes(".m3u8") && !useNative && Hls.isSupported()) {
           hls = new Hls({
             enableWorker: true,
             startPosition: src.includes("/recordings/stream/") ? 0 : -1,
@@ -121,7 +162,7 @@ export function VideoPlayer({
           hls.attachMedia(video);
 
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
-            if (autoPlay) video.play().catch(markError);
+            if (autoPlay) video.play().catch(handlePlayRejection);
           });
           video.addEventListener("canplay", markReady);
 
@@ -145,8 +186,8 @@ export function VideoPlayer({
           video.src = streamUrl;
           video.addEventListener("canplay", markReady);
           video.load();
-          if (autoPlay) video.play().catch(markError);
-          video.addEventListener("error", markError);
+          if (autoPlay) video.play().catch(handlePlayRejection);
+          video.addEventListener("error", onNativeError);
         } else {
           // Standard MP4 or other native supported format
           video.src = streamUrl;
@@ -166,10 +207,19 @@ export function VideoPlayer({
     return () => {
       disposed = true;
       controller.abort();
+      // Libera subito sul server la conversione del filmato registrato.
+      if (src.includes("/recordings/stream/") && src.endsWith("/index.m3u8")) {
+        fetch(streamUrl.replace(/\/index\.m3u8$/, ""), {
+          method: "DELETE",
+          credentials: "same-origin",
+          keepalive: true,
+        }).catch(() => {});
+      }
       window.clearTimeout(startupTimer);
       video.removeEventListener("loadedmetadata", startRecordingAtBeginning);
       video.removeEventListener("canplay", markReady);
       video.removeEventListener("error", markError);
+      video.removeEventListener("error", onNativeError);
       if (hls) hls.destroy();
       video.pause();
       video.removeAttribute("src");

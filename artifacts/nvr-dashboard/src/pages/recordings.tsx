@@ -26,16 +26,32 @@ export default function Recordings() {
 
   const { data: cameras } = useGetCameras()
   
-  const formattedDate = format(date, "yyyy-MM-dd")
-  
-  const { data: activeRecordings, isLoading: isLoadingRecords } = useGetRecordings({
-    cameraId: cameraId === "all" ? undefined : parseInt(cameraId),
-    date: formattedDate
-  })
+  // I file sono nominati con l'orologio del componente aggiuntivo (UTC), mentre
+  // il calendario mostra il giorno locale: una giornata italiana copre due date
+  // UTC. Le chiediamo entrambe e teniamo solo i filmati del giorno scelto.
+  const dayStart = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const dayEnd = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1)
+  const firstUtcDate = dayStart.toISOString().slice(0, 10)
+  const lastUtcDate = new Date(dayEnd.getTime() - 1).toISOString().slice(0, 10)
+  const selectedCamera = cameraId === "all" ? undefined : parseInt(cameraId)
+
+  const firstDay = useGetRecordings({ cameraId: selectedCamera, date: firstUtcDate })
+  const secondDay = useGetRecordings({ cameraId: selectedCamera, date: lastUtcDate })
+  const isLoadingRecords = firstDay.isLoading || secondDay.isLoading
+  const activeRecordings = isLoadingRecords ? undefined : [
+    ...(firstDay.data ?? []),
+    ...(lastUtcDate === firstUtcDate ? [] : secondDay.data ?? []),
+  ]
+    .filter((rec) => {
+      const start = new Date(rec.startTime).getTime()
+      return start >= dayStart.getTime() && start < dayEnd.getTime()
+    })
+    .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
 
   const formatDuration = (seconds: number) => {
-    const m = Math.floor(seconds / 60)
-    const s = seconds % 60
+    const total = Math.round(seconds)
+    const m = Math.floor(total / 60)
+    const s = total % 60
     return `${m}m ${s}s`
   }
 
@@ -115,7 +131,7 @@ export default function Recordings() {
             <div className="flex flex-col gap-2">
               {activeRecordings.map((rec) => (
                 <div 
-                  key={rec.id} 
+                  key={`${rec.cameraId}-${rec.startTime}`} 
                   className="grid grid-cols-12 gap-4 p-4 items-center rounded-lg hover:bg-secondary/50 transition-colors border border-transparent hover:border-border/50 group"
                 >
                   <div className="col-span-3 font-mono text-sm">

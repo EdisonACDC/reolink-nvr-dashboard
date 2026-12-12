@@ -33,7 +33,7 @@ import {
   GetRecordingsResponse,
 } from "@workspace/api-zod";
 
-import { pollRecordingPlayback } from "../lib/recording-playback";
+import { pollRecordingPlayback, releaseRecordingPlayback } from "../lib/recording-playback";
 import { reolinkLogin, type ReolinkLoginResult } from "../lib/reolink-login";
 
 const router: IRouter = Router();
@@ -588,9 +588,23 @@ router.get("/recordings/stream/:cameraId/:recording/:filename", (req, res): void
     res.setHeader("Retry-After", "1");
     res.status(202).json({ message: "Preparazione filmato compatibile…" }); return;
   }
+  if (result.status === "busy") {
+    // Both slots are in use by viewers that are still watching: let the
+    // player wait (202) instead of failing; a slot frees within seconds once
+    // the other viewer closes.
+    res.setHeader("Retry-After", "2");
+    res.status(202).json({ message: "Un altro filmato è in riproduzione: attendo che si liberi…" }); return;
+  }
   res.status(result.status === "missing" ? 404 : 503).json({
-    error: result.status === "busy" ? "Due filmati sono già in preparazione. Riprova tra poco." : "Impossibile riprodurre il filmato. Puoi scaricare l’originale.",
+    error: "Impossibile riprodurre il filmato. Puoi scaricare l’originale.",
   });
+});
+
+router.delete("/recordings/stream/:cameraId/:recording", (req, res): void => {
+  const cameraId = Number(req.params.cameraId);
+  const input = Number.isInteger(cameraId) && cameraId > 0 ? recordingFilePath(cameraId, String(req.params.recording)) : null;
+  if (input) releaseRecordingPlayback(input);
+  res.status(204).end();
 });
 
 router.get("/recordings/play/:cameraId", (req, res): void => {

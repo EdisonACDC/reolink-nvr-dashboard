@@ -26,3 +26,7 @@ esclusivamente cloud non possono effettuare registrazione continua locale.
 La registrazione su movimento/ONVIF è indicata nell'interfaccia come funzione
 del prossimo aggiornamento beta. In questa release la modalità affidabile è la
 registrazione continua 24/7.
+
+## ☕ Supporta il progetto
+
+Se questo componente aggiuntivo ti è utile, offrimi un caffè: [ko-fi.com/edisonacdc](https://ko-fi.com/edisonacdc)

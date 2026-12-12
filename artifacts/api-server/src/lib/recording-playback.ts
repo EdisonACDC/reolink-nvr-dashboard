@@ -11,6 +11,11 @@ interface Playback {
 }
 const sessions = new Map<string, Playback>();
 const IDLE_MS = 10 * 60_000;
+// Un lettore che sta guardando chiede playlist/segmenti ogni ~2 secondi: se una
+// sessione non viene toccata da questo tempo, nessuno la sta guardando.
+const ABANDONED_MS = 15_000;
+// Una conversione ancora in corso che nessuno guarda più viene fermata.
+const ABANDONED_TRANSCODE_MS = 60_000;
 const MAX_SESSIONS = 2;
 
 function stop(key: string, state: Playback) {
@@ -41,9 +46,11 @@ export function pollRecordingPlayback(filePath: string, filename: string): {
   if (!state) {
     if (filename !== "index.m3u8") return { status: "missing" };
     for (const [oldKey, old] of sessions) if (Date.now() - old.touched > IDLE_MS) stop(oldKey, old);
-    if (sessions.size >= MAX_SESSIONS) {
-      // Never evict a playing viewer; old completed previews can be discarded.
-      const oldest = [...sessions].filter(([, item]) => !item.child && Date.now() - item.touched > 30_000)
+    while (sessions.size >= MAX_SESSIONS) {
+      // Never evict a viewer that is still watching; any session nobody has
+      // touched for a few seconds (closed player, finished or still
+      // transcoding) makes room for the new one.
+      const oldest = [...sessions].filter(([, item]) => Date.now() - item.touched > ABANDONED_MS)
         .sort((a, b) => a[1].touched - b[1].touched)[0];
       if (!oldest) return { status: "busy" };
       stop(oldest[0], oldest[1]);
@@ -78,9 +85,22 @@ export function pollRecordingPlayback(filePath: string, filename: string): {
   if (fs.existsSync(output) && fs.statSync(output).size > 0) return { status: "ready", filePath: output };
   return { status: state.child ? "starting" : "missing" };
 }
+// The dashboard calls this when a viewer closes, so the slot is free at once
+// instead of after ABANDONED_MS.
+export function releaseRecordingPlayback(filePath: string): boolean {
+  let released = false;
+  for (const [key, state] of [...sessions]) {
+    if (key.startsWith(`${filePath}:`)) { stop(key, state); released = true; }
+  }
+  return released;
+}
+
 setInterval(() => {
-  for (const [key, state] of sessions) if (Date.now() - state.touched > IDLE_MS) stop(key, state);
-}, 30_000).unref();
+  for (const [key, state] of sessions) {
+    const idle = Date.now() - state.touched;
+    if (idle > IDLE_MS || (state.child && idle > ABANDONED_TRANSCODE_MS)) stop(key, state);
+  }
+}, 15_000).unref();
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => {
   for (const [key, state] of [...sessions]) stop(key, state);
 });

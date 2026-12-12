@@ -1,3 +1,11 @@
+## 2.0.0-beta.12
+
+- Riproduzione dei filmati al primo clic: su Chrome e Android il lettore usa sempre hls.js, che ritenta i segmenti non ancora pronti. Prima Chrome dichiarava supporto HLS nativo e il video finiva subito in "Video non disponibile"; serviva premere Riprova. Safari e l'app Home Assistant su iPhone continuano a usare il lettore nativo, con un nuovo tentativo automatico.
+- Un autoplay bloccato dal browser non viene più mostrato come errore del video.
+- Non compare più "Due filmati sono già in preparazione": chiudendo un filmato la sua conversione si ferma subito, le conversioni che nessuno guarda si liberano dopo pochi secondi e, se due filmati sono davvero in visione, il nuovo attende invece di fallire.
+- Il calendario delle registrazioni segue il giorno locale: i filmati tra mezzanotte e l'una non finiscono più nel giorno precedente (i nomi dei file restano in UTC).
+- Elenco dei filmati più veloce al primo caricamento della giornata (verifica FFprobe in parallelo) e durata mostrata in minuti e secondi interi.
+
 ## 2.0.0-beta.11
 
 - Durata delle frecce regolabile a 0,5 / 1 / 2 secondi, con velocità predefinita 16 e STOP automatico. Il precedente impulso era di 350 ms; la causa del mancato movimento sul dispositivo reale resta da verificare.
