@@ -592,16 +592,22 @@ router.post("/nvr/sync", async (req, res): Promise<void> => {
   res.json({ success: true, online, reason, camerasCount: result.channels?.filter(channel => channel.online).length ?? config.channelCount });
 });
 
+// "<file>.mp4@<secondi>" = riproduci a partire da quell'istante del file.
+function parseRecordingParam(raw: string): { name: string; start: number } {
+  const match = raw.match(/^(.+\.mp4)(?:@(\d{1,5}))?$/);
+  return match ? { name: match[1], start: Number(match[2] || 0) } : { name: raw, start: 0 };
+}
+
 router.get("/recordings/stream/:cameraId/:recording/:filename", (req, res): void => {
   const cameraId = Number(req.params.cameraId);
-  const recording = String(req.params.recording);
+  const { name: recording, start } = parseRecordingParam(String(req.params.recording));
   const filename = String(req.params.filename);
   if (!Number.isInteger(cameraId) || cameraId < 1 || !/^(index\.m3u8|segment-\d{6}\.ts)$/.test(filename)) {
     res.status(400).json({ error: "Filmato non valido" }); return;
   }
   const input = recordingFilePath(cameraId, recording);
   if (!input) { res.status(404).json({ error: "Registrazione non trovata o ancora in scrittura" }); return; }
-  const result = pollRecordingPlayback(input, filename);
+  const result = pollRecordingPlayback(input, filename, start);
   res.setHeader("Cache-Control", "no-store");
   if (result.status === "ready" && result.filePath) {
     res.type(filename.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t");
@@ -625,8 +631,9 @@ router.get("/recordings/stream/:cameraId/:recording/:filename", (req, res): void
 
 router.delete("/recordings/stream/:cameraId/:recording", (req, res): void => {
   const cameraId = Number(req.params.cameraId);
-  const input = Number.isInteger(cameraId) && cameraId > 0 ? recordingFilePath(cameraId, String(req.params.recording)) : null;
-  if (input) releaseRecordingPlayback(input);
+  const { name, start } = parseRecordingParam(String(req.params.recording));
+  const input = Number.isInteger(cameraId) && cameraId > 0 ? recordingFilePath(cameraId, name) : null;
+  if (input) releaseRecordingPlayback(input, start);
   res.status(204).end();
 });
 

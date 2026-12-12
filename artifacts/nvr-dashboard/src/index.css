@@ -243,6 +243,22 @@
 .nvr-playback-bar select { height: 32px; border-radius: 8px; background: #000; border: 1px solid #333; padding: 0 6px; }
 .nvr-playback-time { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
 .nvr-playback-time.is-muted { opacity: .6; font-size: 12px; }
+.nvr-playback-loading { position: absolute; inset: 0; z-index: 14; display: grid; place-items: center; color: hsl(var(--primary)); pointer-events: none; }
+.nvr-timeline { display: flex; flex-direction: column; gap: 6px; user-select: none; }
+.nvr-timeline-hours, .nvr-timeline-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 8px; }
+.nvr-timeline-name { font-size: 12px; color: hsl(var(--muted-foreground)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nvr-timeline-scale { position: relative; height: 14px; font-size: 10px; color: hsl(var(--muted-foreground)); font-variant-numeric: tabular-nums; }
+.nvr-timeline-scale span { position: absolute; transform: translateX(-50%); }
+.nvr-timeline-scale span:first-child { transform: none; }
+.nvr-timeline-scale span:last-child { transform: translateX(-100%); }
+.nvr-timeline-track { position: relative; height: 28px; border-radius: 6px; background: hsl(var(--muted) / .45); cursor: pointer; overflow: visible; touch-action: manipulation; }
+.nvr-timeline-track:focus-visible { outline: 2px solid hsl(var(--primary)); outline-offset: 2px; }
+.nvr-timeline-tick { position: absolute; top: 0; bottom: 0; width: 1px; background: hsl(var(--border)); }
+.nvr-timeline-block { position: absolute; top: 5px; bottom: 5px; border-radius: 2px; background: hsl(var(--primary) / .75); }
+.nvr-timeline-now { position: absolute; top: -2px; bottom: -2px; width: 2px; background: #f97316; }
+.nvr-timeline-cursor { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; box-shadow: 0 0 0 1px #000; }
+.nvr-timeline-hover { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 2px 6px; border-radius: 6px; background: #000; color: #fff; font-size: 11px; pointer-events: none; white-space: nowrap; z-index: 5; }
+@media (max-width: 640px) { .nvr-timeline-hours, .nvr-timeline-row { grid-template-columns: 64px 1fr; } .nvr-timeline-track { height: 34px; } }
 .nvr-zoom-controls span { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 .nvr-video-message { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 75px 12px 14px; background: #090909ed; color: #ddd; text-align: center; font-size: 13px; overflow-y: auto; overflow-wrap: anywhere; }
 .nvr-video-retry { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 1px solid #666; border-radius: 8px; color: white; flex-shrink: 0; }

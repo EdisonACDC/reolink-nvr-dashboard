@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { useGetRecordings, useGetCameras, type Recording } from "@workspace/api-client-react"
 import { format } from "date-fns"
-import { Calendar as CalendarIcon, Play, HardDrive, Filter, Download } from "lucide-react"
+import { Calendar as CalendarIcon, Play, HardDrive, Filter, Download, Clock } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -9,15 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { RecordingPlayback } from "@/components/recording-playback"
+import { RecordingTimeline } from "@/components/recording-timeline"
 import { Skeleton } from "@/components/ui/skeleton"
-
-// Keep download pointed at the untouched original; use HLS for viewing.
-function compatiblePlaybackUrl(url?: string): string | undefined {
-  if (!url) return url;
-  const match = url.match(/^(.*)\/recordings\/play\/(\d+)\?file=([^&]+)/);
-  if (!match) return url;
-  return `${match[1]}/recordings/stream/${match[2]}/${encodeURIComponent(decodeURIComponent(match[3]))}/index.m3u8`;
-}
 
 // I filmati della seconda lente (TrackMix) arrivano dal server con il nome
 // prefissato da "tele_": non sono righe a sé, ma si affiancano alla panoramica.
@@ -46,6 +39,11 @@ export default function Recordings() {
   const [date, setDate] = useState<Date>(new Date())
   const [cameraId, setCameraId] = useState<string>("all")
   const [selectedVideo, setSelectedVideo] = useState<Recording | null>(null)
+  // Secondi dall'inizio del file da cui partire (barra oraria / orologio).
+  const [startAt, setStartAt] = useState(0)
+  const [openCount, setOpenCount] = useState(0)
+  const [clockValue, setClockValue] = useState("")
+  const [pickMessage, setPickMessage] = useState("")
 
   const { data: cameras } = useGetCameras()
   
@@ -72,6 +70,62 @@ export default function Recordings() {
     .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
   const visibleRecordings = activeRecordings?.filter((rec) => !isTelephoto(rec))
   const selectedTele = selectedVideo && activeRecordings ? findTelephoto(selectedVideo, activeRecordings) : undefined
+
+  const openRecording = (rec: Recording, offsetSeconds = 0) => {
+    setSelectedVideo(rec)
+    setStartAt(Math.max(0, offsetSeconds))
+    setOpenCount((value) => value + 1)
+    setPickMessage("")
+  }
+
+  // Filmati della panoramica di una telecamera in ordine di orario.
+  const cameraTimeline = (id: number) => (visibleRecordings ?? [])
+    .filter((rec) => rec.cameraId === id)
+    .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime())
+
+  // Apre il filmato che contiene l'istante "time" della telecamera indicata;
+  // se in quel momento non si registrava, il primo filmato successivo.
+  const playAt = (id: number, time: number) => {
+    const list = cameraTimeline(id)
+    const containing = list.find((rec) => new Date(rec.startTime).getTime() <= time && time < new Date(rec.endTime).getTime())
+    if (containing) {
+      openRecording(containing, (time - new Date(containing.startTime).getTime()) / 1000)
+      return true
+    }
+    const next = list.find((rec) => new Date(rec.startTime).getTime() > time)
+    if (next) {
+      openRecording(next, 0)
+      return true
+    }
+    return false
+  }
+
+  const goToClock = () => {
+    const match = clockValue.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/)
+    if (!match) { setPickMessage("Scrivi un orario, per esempio 14:32"); return }
+    const time = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate(),
+      Number(match[1]), Number(match[2]), Number(match[3] || 0)).getTime()
+    const candidates = selectedCamera ? [selectedCamera] : (cameras ?? []).map((cam) => cam.id)
+    const camera = candidates.find((id) => cameraTimeline(id).some((rec) =>
+      new Date(rec.startTime).getTime() <= time && time < new Date(rec.endTime).getTime())) ?? candidates[0]
+    if (camera === undefined || !playAt(camera, time)) setPickMessage("Nessuna registrazione da quell'orario in poi")
+  }
+
+  const neighbours = (rec: Recording | null) => {
+    if (!rec) return { previous: undefined, next: undefined }
+    const list = cameraTimeline(rec.cameraId)
+    const start = new Date(rec.startTime).getTime()
+    const end = new Date(rec.endTime).getTime()
+    return {
+      previous: [...list].reverse().find((item) => new Date(item.startTime).getTime() < start),
+      next: list.find((item) => new Date(item.startTime).getTime() > start && new Date(item.startTime).getTime() >= end - 15_000),
+    }
+  }
+  const { previous: previousVideo, next: nextVideo } = neighbours(selectedVideo)
+  const timelineCameras = (cameras ?? [])
+    .filter((cam) => (selectedCamera ? cam.id === selectedCamera : true))
+    .filter((cam) => cameraTimeline(cam.id).length > 0)
+    .map((cam) => ({ id: cam.id, name: cam.name || `CH${cam.channel}` }))
 
   const formatDuration = (seconds: number) => {
     const total = Math.round(seconds)
@@ -130,6 +184,36 @@ export default function Recordings() {
         </div>
       </div>
 
+      <div className="mb-4 rounded-xl border border-border/50 bg-card p-3 md:p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Clock className="w-4 h-4 text-primary" />
+          <span className="text-sm font-medium">Vai all'orario</span>
+          <input
+            type="time"
+            step={1}
+            value={clockValue}
+            onChange={(event) => setClockValue(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Enter") goToClock() }}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+            aria-label="Orario della registrazione"
+          />
+          <Button size="sm" onClick={goToClock} disabled={!visibleRecordings?.length}>Riproduci</Button>
+          {pickMessage && <span className="text-xs text-muted-foreground">{pickMessage}</span>}
+        </div>
+        {visibleRecordings && timelineCameras.length > 0 ? (
+          <RecordingTimeline
+            cameras={timelineCameras}
+            recordings={visibleRecordings}
+            dayStart={dayStart}
+            dayEnd={dayEnd}
+            playingAt={selectedVideo ? { cameraId: selectedVideo.cameraId, time: new Date(selectedVideo.startTime).getTime() + startAt * 1000 } : null}
+            onPick={(id, time) => { if (!playAt(id, time)) setPickMessage("Nessuna registrazione da quell'orario in poi") }}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">{isLoadingRecords ? "Caricamento della giornata…" : "Nessuna registrazione in questa giornata."}</p>
+        )}
+      </div>
+
       <div className="flex-1 bg-card rounded-xl border border-border/50 shadow-lg shadow-black/5 overflow-hidden flex flex-col">
         <div className="grid grid-cols-12 gap-4 p-4 border-b border-border/50 bg-muted/20 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           <div className="col-span-3">Time</div>
@@ -177,7 +261,7 @@ export default function Recordings() {
                     {formatDuration(rec.duration)} <span className="opacity-50 text-xs ml-1">({formatFileSize(rec.fileSize)})</span>
                   </div>
                   <div className="col-span-2 flex justify-end gap-2 opacity-100">
-                    <Button size="icon" variant="ghost" className="h-8 w-8 text-primary hover:bg-primary/20" onClick={() => setSelectedVideo(rec)}>
+                    <Button size="icon" variant="ghost" className="h-8 w-8 text-primary hover:bg-primary/20" onClick={() => openRecording(rec, 0)}>
                       <Play className="w-4 h-4" />
                     </Button>
                     {rec.playbackUrl && (
@@ -207,17 +291,21 @@ export default function Recordings() {
           <div className="w-full bg-black p-2 pt-0">
             {selectedVideo && (
               <RecordingPlayback
-                key={`${selectedVideo.cameraId}-${selectedVideo.startTime}`}
+                key={`${selectedVideo.cameraId}-${selectedVideo.startTime}-${openCount}`}
                 main={{
-                  streamUrl: compatiblePlaybackUrl(selectedVideo.playbackUrl) ?? "",
-                  downloadUrl: selectedVideo.playbackUrl ?? undefined,
+                  playbackUrl: selectedVideo.playbackUrl ?? "",
                   startTime: selectedVideo.startTime,
+                  duration: selectedVideo.duration,
                 }}
                 tele={selectedTele ? {
-                  streamUrl: compatiblePlaybackUrl(selectedTele.playbackUrl) ?? "",
-                  downloadUrl: selectedTele.playbackUrl ?? undefined,
+                  playbackUrl: selectedTele.playbackUrl ?? "",
                   startTime: selectedTele.startTime,
+                  duration: selectedTele.duration,
                 } : undefined}
+                startAt={startAt}
+                onPrevious={previousVideo ? () => openRecording(previousVideo, 0) : undefined}
+                onNext={nextVideo ? () => openRecording(nextVideo, 0) : undefined}
+                onEnded={nextVideo ? () => openRecording(nextVideo, 0) : undefined}
               />
             )}
           </div>
