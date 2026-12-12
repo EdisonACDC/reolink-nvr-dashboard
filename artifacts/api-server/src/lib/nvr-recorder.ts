@@ -7,6 +7,16 @@ import { jsonStore, type Camera, type StorageConfig } from "../store/json-store"
 
 const GB = 1024 ** 3;
 const SEGMENT_SECONDS = Math.min(900, Math.max(10, Number(process.env.NVR_SEGMENT_SECONDS) || 300));
+type Lens = "main" | "tele";
+// Each camera may run two recorders: the main lens (key = camera id) and, for
+// dual-lens cameras such as the TrackMix, the telephoto lens (key = -camera id).
+function recorderKey(cameraId: number, lens: Lens): number {
+  return lens === "tele" ? -cameraId : cameraId;
+}
+function lensDirectory(cameraId: number, lens: Lens): string {
+  return lens === "tele" ? `camera-${cameraId}-tele` : `camera-${cameraId}`;
+}
+const TELE_PREFIX = "tele_";
 interface RecorderState {
   child: ChildProcess;
   signature: string;
@@ -20,14 +30,14 @@ const recorderProcesses = new Map<number, RecorderState>();
 const nextInputs = new Map<number, { signature: string; index: number }>();
 const retryAfter = new Map<number, number>();
 
-function recorderInputs(camera: Camera) {
+function recorderInputs(camera: Camera, lens: Lens = "main") {
   const config = jsonStore.getNvrConfig();
   if (!config) return [];
-  const urls = cameraRtspUrls(camera, config, "main");
+  const urls = cameraRtspUrls(camera, config, lens === "tele" ? "autotrack" : "main");
   return (["tcp", "udp"] as const).flatMap(transport => urls.map(url => ({ url, transport })));
 }
-function recorderSignature(camera: Camera): string {
-  return JSON.stringify(recorderInputs(camera));
+function recorderSignature(camera: Camera, lens: Lens = "main"): string {
+  return JSON.stringify(recorderInputs(camera, lens));
 }
 function incompleteFile(filePath: string): boolean {
   for (const state of recorderProcesses.values()) {
@@ -115,8 +125,8 @@ function storageNumbers(config: StorageConfig) {
   };
 }
 
-function stopRecorder(cameraId: number): void {
-  const state = recorderProcesses.get(cameraId);
+function stopRecorder(key: number): void {
+  const state = recorderProcesses.get(key);
   if (!state || state.child.killed) return;
   // Keep the state until close: do not start another writer in the same folder.
   state.child.kill("SIGTERM");
@@ -125,15 +135,16 @@ function stopRecorder(cameraId: number): void {
   state.child.once("close", () => clearTimeout(timer));
 }
 
-function startRecorder(camera: Camera): void {
-  const inputs = recorderInputs(camera);
-  if (!inputs.length) { lastErrors.set(camera.id, "Flusso video non configurato"); return; }
-  const signature = recorderSignature(camera);
-  const previous = nextInputs.get(camera.id);
+function startRecorder(camera: Camera, lens: Lens = "main"): void {
+  const key = recorderKey(camera.id, lens);
+  const inputs = recorderInputs(camera, lens);
+  if (!inputs.length) { lastErrors.set(key, "Flusso video non configurato"); return; }
+  const signature = recorderSignature(camera, lens);
+  const previous = nextInputs.get(key);
   const inputIndex = previous?.signature === signature ? previous.index % inputs.length : 0;
   const input = inputs[inputIndex];
   const storage = jsonStore.getStorageConfig();
-  const outputDir = path.join(recordingsRoot(storage), `camera-${camera.id}`);
+  const outputDir = path.join(recordingsRoot(storage), lensDirectory(camera.id, lens));
   fs.mkdirSync(outputDir, { recursive: true });
   const completedList = path.join(outputDir, ".completed-segments");
   fs.writeFileSync(completedList, "");
@@ -150,13 +161,16 @@ function startRecorder(camera: Camera): void {
     "-progress", "pipe:1", "-stats_period", "1",
     "-f", "segment", "-segment_format", "mp4",
     "-segment_time", String(SEGMENT_SECONDS),
+    // Cut on wall-clock multiples (…:00, …:05, …) so both lenses of a camera
+    // produce files that start at the same moment and can play side by side.
+    "-segment_atclocktime", "1",
     "-segment_list", completedList, "-segment_list_type", "flat",
     "-reset_timestamps", "1", "-strftime", "1", output,
   ];
   const child = spawn("ffmpeg", args, { stdio: ["ignore", "pipe", "pipe"] });
   const state: RecorderState = { child, signature, startedAt: Date.now(), lastPacketAt: 0, outputDir, completedList, inputIndex };
-  recorderProcesses.set(camera.id, state);
-  lastErrors.delete(camera.id);
+  recorderProcesses.set(key, state);
+  lastErrors.delete(key);
   let errorText = "";
   let progressBuffer = "";
   let lastTimestamp = -1;
@@ -170,8 +184,8 @@ function startRecorder(camera: Camera): void {
       if (match && Number(match[1]) > lastTimestamp) {
         lastTimestamp = Number(match[1]);
         state.lastPacketAt = Date.now();
-        nextInputs.set(camera.id, { signature, index: inputIndex });
-        if (jsonStore.getCameraById(camera.id)?.status !== "online") jsonStore.updateCamera(camera.id, { status: "online" });
+        nextInputs.set(key, { signature, index: inputIndex });
+        if (lens === "main" && jsonStore.getCameraById(camera.id)?.status !== "online") jsonStore.updateCamera(camera.id, { status: "online" });
       }
     }
   });
@@ -181,15 +195,15 @@ function startRecorder(camera: Camera): void {
   });
   child.on("error", error => { errorText = error.message; });
   child.on("close", (code, signal) => {
-    if (recorderProcesses.get(camera.id) !== state) return;
-    recorderProcesses.delete(camera.id);
+    if (recorderProcesses.get(key) !== state) return;
+    recorderProcesses.delete(key);
     if (signal === "SIGTERM" || signal === "SIGKILL" || shuttingDown) return;
-    lastErrors.set(camera.id, errorText || `Flusso interrotto (codice ${code})`);
-    nextInputs.set(camera.id, { signature, index: (inputIndex + 1) % inputs.length });
-    retryAfter.set(camera.id, Date.now() + 2000);
-    logger.warn({ cameraId: camera.id, code, error: errorText }, "Registrazione interrotta: prossimo indirizzo/trasporto al nuovo tentativo");
+    lastErrors.set(key, errorText || `Flusso interrotto (codice ${code})`);
+    nextInputs.set(key, { signature, index: (inputIndex + 1) % inputs.length });
+    retryAfter.set(key, Date.now() + 2000);
+    logger.warn({ cameraId: camera.id, lens, code, error: errorText }, "Registrazione interrotta: prossimo indirizzo/trasporto al nuovo tentativo");
   });
-  logger.info({ cameraId: camera.id, attempt: inputIndex + 1, attempts: inputs.length }, "Collegamento registrazione in corso");
+  logger.info({ cameraId: camera.id, lens, attempt: inputIndex + 1, attempts: inputs.length }, "Collegamento registrazione in corso");
 }
 
 function recordingFiles(config: StorageConfig): Array<{ path: string; mtimeMs: number; size: number }> {
@@ -245,23 +259,31 @@ function reconcileRecorders(): void {
     const config = jsonStore.getNvrConfig();
     if (!config) { for (const id of recorderProcesses.keys()) stopRecorder(id); return; }
     const cameras = jsonStore.getCameras(config.id);
-    for (const id of recorderProcesses.keys()) if (!cameras.some(camera => camera.id === id)) stopRecorder(id);
+    for (const key of recorderProcesses.keys()) {
+      const camera = cameras.find(item => item.id === Math.abs(key));
+      if (!camera || key < 0 && !camera.recordTelephoto) stopRecorder(key);
+    }
     const storage = storageNumbers(jsonStore.getStorageConfig());
     const diskSafe = storage.freeBytes > storage.reservedBytes;
     for (const camera of cameras) {
       const mode = camera.recordingMode || (camera.recordingEnabled ? "continuous" : "off");
       const available = camera.sourceType === "standalone" || !!camera.rtspUrl || camera.nvrOnline !== false;
-      const shouldRecord = available && diskSafe && camera.recordingEnabled && mode === "continuous";
-      const running = recorderProcesses.get(camera.id);
-      if (running && running.signature !== recorderSignature(camera)) stopRecorder(camera.id);
-      if (shouldRecord && !running && Date.now() >= (retryAfter.get(camera.id) || 0)) startRecorder(camera);
-      if (running && Date.now() - (running.lastPacketAt || running.startedAt) > 45_000) {
-        lastErrors.set(camera.id, "Nessun nuovo fotogramma: riconnessione in corso");
-        const next = (running.inputIndex + 1) % Math.max(1, recorderInputs(camera).length);
-        nextInputs.set(camera.id, { signature: running.signature, index: next });
-        stopRecorder(camera.id);
+      const shouldRecordMain = available && diskSafe && camera.recordingEnabled && mode === "continuous";
+      const lenses: Lens[] = camera.recordTelephoto && camera.sourceType !== "standalone" ? ["main", "tele"] : ["main"];
+      for (const lens of lenses) {
+        const key = recorderKey(camera.id, lens);
+        const shouldRecord = shouldRecordMain;
+        const running = recorderProcesses.get(key);
+        if (running && running.signature !== recorderSignature(camera, lens)) stopRecorder(key);
+        if (shouldRecord && !running && Date.now() >= (retryAfter.get(key) || 0)) startRecorder(camera, lens);
+        if (running && Date.now() - (running.lastPacketAt || running.startedAt) > 45_000) {
+          lastErrors.set(key, "Nessun nuovo fotogramma: riconnessione in corso");
+          const next = (running.inputIndex + 1) % Math.max(1, recorderInputs(camera, lens).length);
+          nextInputs.set(key, { signature: running.signature, index: next });
+          stopRecorder(key);
+        }
+        if (!shouldRecord && recorderProcesses.has(key)) stopRecorder(key);
       }
-      if (!shouldRecord && recorderProcesses.has(camera.id)) stopRecorder(camera.id);
     }
   } catch (error: any) {
     logger.error({ error: error?.message }, "Errore supervisore registrazioni");
@@ -287,7 +309,7 @@ export function getStorageStatus(): StorageStatus {
     retentionDays: config.retentionDays,
     reservePercent: config.reservePercent,
     reserveGb: config.reserveGb,
-    recordingProcesses: [...recorderProcesses.keys()].filter(id => recorderCameraStatus(id) === "recording").length,
+    recordingProcesses: [...recorderProcesses.keys()].filter(id => id > 0 && recorderCameraStatus(id) === "recording").length,
     warning: numbers.freeBytes <= numbers.reservedBytes
       ? "Spazio di sicurezza raggiunto: registrazioni sospese"
       : null,
@@ -384,8 +406,8 @@ export async function listRecordedFiles(cameraId?: number, date?: string) {
   const cameras = nvr ? jsonStore.getCameras(nvr.id) : [];
   const selected = cameraId ? cameras.filter((c) => c.id === cameraId) : cameras;
   const candidates: Array<{ camera: (typeof selected)[number]; name: string; filePath: string; stats: fs.Stats; startTime: string }> = [];
-  for (const camera of selected) {
-    const directory = path.join(root, `camera-${camera.id}`);
+  for (const camera of selected) for (const lens of ["main", "tele"] as Lens[]) {
+    const directory = path.join(root, lensDirectory(camera.id, lens));
     if (!fs.existsSync(directory)) continue;
     for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => b.name.localeCompare(a.name))) {
       const match = entry.name.match(/^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$/);
@@ -394,7 +416,10 @@ export async function listRecordedFiles(cameraId?: number, date?: string) {
       const filePath = path.join(directory, entry.name);
       const stats = fs.statSync(filePath);
       if (stats.size < 1024 || incompleteFile(filePath)) continue;
-      candidates.push({ camera, name: entry.name, filePath, stats, startTime });
+      // The telephoto file is exposed with a "tele_" prefix so URLs and the
+      // generated API schema stay unchanged.
+      const name = lens === "tele" ? `${TELE_PREFIX}${entry.name}` : entry.name;
+      candidates.push({ camera, name, filePath, stats, startTime });
     }
   }
   // FFprobe one file at a time made the first listing of a day take 10+ s
@@ -417,10 +442,29 @@ export async function listRecordedFiles(cameraId?: number, date?: string) {
 }
 
 export function recordingFilePath(cameraId: number, filename: string): string | null {
-  if (!/^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.mp4$/.test(filename)) return null;
+  const match = filename.match(/^(tele_)?(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.mp4)$/);
+  if (!match || !Number.isInteger(cameraId) || cameraId < 1) return null;
   const config = jsonStore.getStorageConfig();
-  const candidate = path.join(recordingsRoot(config), `camera-${cameraId}`, filename);
+  const candidate = path.join(recordingsRoot(config), lensDirectory(cameraId, match[1] ? "tele" : "main"), match[2]);
   return fs.existsSync(candidate) && !incompleteFile(candidate) ? candidate : null;
+}
+
+export function recorderTelephotoStatus(cameraId: number): "off" | "starting" | "recording" | "error" {
+  const camera = jsonStore.getCameraById(cameraId);
+  if (!camera?.recordTelephoto || camera.recordingMode === "off" || camera.recordingMode === "motion" || !camera.recordingEnabled) return "off";
+  const key = recorderKey(cameraId, "tele");
+  const state = recorderProcesses.get(key);
+  if (!state) return lastErrors.has(key) ? "error" : "starting";
+  if (state.lastPacketAt && Date.now() - state.lastPacketAt < 30_000 && fs.existsSync(state.outputDir) &&
+      fs.readdirSync(state.outputDir).some(name => name.endsWith(".mp4") && (() => {
+        const stat = fs.statSync(path.join(state.outputDir, name));
+        return stat.size > 1024 && stat.mtimeMs >= state.startedAt && Date.now() - stat.mtimeMs < 30_000;
+      })())) return "recording";
+  return "starting";
+}
+
+export function recorderTelephotoError(cameraId: number): string {
+  return lastErrors.get(recorderKey(cameraId, "tele")) || "";
 }
 
 export function recorderCameraError(cameraId: number): string {

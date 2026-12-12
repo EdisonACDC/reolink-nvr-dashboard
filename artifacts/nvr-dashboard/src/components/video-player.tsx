@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
-import { VideoOff, Loader2, RotateCcw } from "lucide-react";
+import { VideoOff, Loader2, RotateCcw, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { resolveAppUrl } from "@/lib/app-url";
+import { useZoomPan } from "@/hooks/use-zoom-pan";
 
 // Safari e la WebView dell'app Home Assistant su iPhone/iPad hanno un lettore
 // HLS nativo affidabile. Chrome e gli altri browser ora dichiarano anch'essi
@@ -26,6 +27,12 @@ interface VideoPlayerProps {
   controls?: boolean;
   className?: string;
   fallbackText?: string;
+  /** Zoom digitale: rotella/trascinamento, pizzico, doppio clic. */
+  zoomable?: boolean;
+  /** Riceve l'elemento <video> (per sincronizzare più lettori). */
+  onVideoElement?: (video: HTMLVideoElement | null) => void;
+  /** Etichetta mostrata in alto a sinistra (es. "Panoramica", "Zoom"). */
+  label?: string;
 }
 
 export function VideoPlayer({
@@ -35,8 +42,16 @@ export function VideoPlayer({
   controls = false,
   className = "",
   fallbackText = "No signal",
+  zoomable = false,
+  onVideoElement,
+  label,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const zoom = useZoomPan(zoomable);
+  useEffect(() => {
+    onVideoElement?.(videoRef.current);
+    return () => onVideoElement?.(null);
+  }, [onVideoElement]);
   const [error, setError] = useState(false);
   const [detail, setDetail] = useState("");
   const [loading, setLoading] = useState(true);
@@ -68,12 +83,17 @@ export function VideoPlayer({
       if (src.includes("/recordings/stream/")) video.currentTime = 0;
     };
     video.addEventListener("loadedmetadata", startRecordingAtBeginning, { once: true });
+    // "canplay" scatta anche dopo ogni ricerca: l'avvio automatico va fatto
+    // solo la prima volta, altrimenti una pausa seguita da una ricerca
+    // farebbe ripartire il video da solo.
+    let autoPlayed = false;
     const markReady = () => {
       if (disposed || controller.signal.aborted) return;
       window.clearTimeout(startupTimer);
       setLoading(false);
       setError(false);
-      if (autoPlay) {
+      if (autoPlay && !autoPlayed) {
+        autoPlayed = true;
         video.play().catch((e) => console.log("Autoplay prevented:", e));
       }
     };
@@ -228,15 +248,30 @@ export function VideoPlayer({
   }, [src, autoPlay, retryToken]);
 
   return (
-    <div className={`nvr-video-player ${className}`}>
+    <div
+      ref={zoom.containerRef}
+      className={`nvr-video-player ${className}`}
+      style={zoom.surfaceStyle}
+      {...zoom.handlers}
+    >
       <video
         ref={videoRef}
         className="nvr-video-element"
+        style={zoom.transformStyle}
         autoPlay={autoPlay}
         muted={muted}
-        controls={controls}
+        controls={controls && !zoomable}
         playsInline
       />
+      {label && <span className="nvr-video-label" translate="no">{label}</span>}
+      {zoomable && (
+        <div className="nvr-zoom-controls">
+          <button type="button" aria-label="Ingrandisci" onClick={zoom.zoomIn}><ZoomIn className="h-4 w-4" /></button>
+          <button type="button" aria-label="Riduci" onClick={zoom.zoomOut} disabled={zoom.scale <= 1}><ZoomOut className="h-4 w-4" /></button>
+          <button type="button" aria-label="Torna a 1×" onClick={zoom.reset} disabled={zoom.scale <= 1}><Maximize2 className="h-4 w-4" /></button>
+          <span translate="no">{zoom.scale.toFixed(1)}×</span>
+        </div>
+      )}
       {src && loading && !error && (
         <div className="nvr-video-message">
           <Loader2 className="w-8 h-8 text-primary animate-spin" />

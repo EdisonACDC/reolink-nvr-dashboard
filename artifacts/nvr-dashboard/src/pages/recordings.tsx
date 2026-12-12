@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { VideoPlayer } from "@/components/video-player"
+import { RecordingPlayback } from "@/components/recording-playback"
 import { Skeleton } from "@/components/ui/skeleton"
 
 // Keep download pointed at the untouched original; use HLS for viewing.
@@ -17,6 +17,29 @@ function compatiblePlaybackUrl(url?: string): string | undefined {
   const match = url.match(/^(.*)\/recordings\/play\/(\d+)\?file=([^&]+)/);
   if (!match) return url;
   return `${match[1]}/recordings/stream/${match[2]}/${encodeURIComponent(decodeURIComponent(match[3]))}/index.m3u8`;
+}
+
+// I filmati della seconda lente (TrackMix) arrivano dal server con il nome
+// prefissato da "tele_": non sono righe a sé, ma si affiancano alla panoramica.
+function isTelephoto(rec: Recording): boolean {
+  return /[?&]file=tele_/.test(rec.playbackUrl ?? "")
+}
+
+function findTelephoto(main: Recording, all: Recording[]): Recording | undefined {
+  const start = new Date(main.startTime).getTime()
+  let best: Recording | undefined
+  let bestGap = Infinity
+  for (const rec of all) {
+    if (rec.cameraId !== main.cameraId || !isTelephoto(rec)) continue
+    const teleStart = new Date(rec.startTime).getTime()
+    const teleEnd = new Date(rec.endTime).getTime()
+    // Deve coprire l'inizio della panoramica (i file sono tagliati agli stessi
+    // orari, quindi di solito lo scarto è di pochi secondi).
+    if (teleStart > start + 30_000 || teleEnd < start) continue
+    const gap = Math.abs(teleStart - start)
+    if (gap < bestGap) { best = rec; bestGap = gap }
+  }
+  return best
 }
 
 export default function Recordings() {
@@ -47,6 +70,8 @@ export default function Recordings() {
       return start >= dayStart.getTime() && start < dayEnd.getTime()
     })
     .sort((a, b) => new Date(b.startTime).getTime() - new Date(a.startTime).getTime())
+  const visibleRecordings = activeRecordings?.filter((rec) => !isTelephoto(rec))
+  const selectedTele = selectedVideo && activeRecordings ? findTelephoto(selectedVideo, activeRecordings) : undefined
 
   const formatDuration = (seconds: number) => {
     const total = Math.round(seconds)
@@ -121,7 +146,7 @@ export default function Recordings() {
                 <Skeleton className="h-6 w-full" />
               </div>
             ))
-          ) : !activeRecordings || activeRecordings.length === 0 ? (
+          ) : !visibleRecordings || visibleRecordings.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-full text-muted-foreground p-8 text-center">
               <HardDrive className="w-16 h-16 mb-4 opacity-20" />
               <h3 className="text-lg font-medium text-foreground">No recordings found</h3>
@@ -129,7 +154,7 @@ export default function Recordings() {
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {activeRecordings.map((rec) => (
+              {visibleRecordings.map((rec) => (
                 <div 
                   key={`${rec.cameraId}-${rec.startTime}`} 
                   className="grid grid-cols-12 gap-4 p-4 items-center rounded-lg hover:bg-secondary/50 transition-colors border border-transparent hover:border-border/50 group"
@@ -144,6 +169,9 @@ export default function Recordings() {
                     <Badge variant={rec.type === 'motion' ? 'destructive' : 'secondary'} className={rec.type === 'motion' ? 'bg-destructive/20 text-destructive hover:bg-destructive/30' : ''}>
                       {rec.type}
                     </Badge>
+                    {activeRecordings && findTelephoto(rec, activeRecordings) && (
+                      <Badge variant="outline" className="ml-1 border-primary/40 text-primary">2 lenti</Badge>
+                    )}
                   </div>
                   <div className="col-span-2 text-sm text-muted-foreground">
                     {formatDuration(rec.duration)} <span className="opacity-50 text-xs ml-1">({formatFileSize(rec.fileSize)})</span>
@@ -168,19 +196,28 @@ export default function Recordings() {
       </div>
 
       <Dialog open={!!selectedVideo} onOpenChange={(open) => !open && setSelectedVideo(null)}>
-        <DialogContent className="max-w-4xl p-0 bg-black border-border overflow-hidden">
-          <DialogHeader className="p-4 absolute top-0 left-0 right-0 z-20 bg-gradient-to-b from-black/80 to-transparent">
-            <DialogTitle className="text-white drop-shadow-md">
-              {selectedVideo?.cameraName} - {selectedVideo && format(new Date(selectedVideo.startTime), "PPP HH:mm:ss")}
+        <DialogContent className={`${selectedTele ? "max-w-6xl" : "max-w-4xl"} p-0 bg-black border-border overflow-hidden max-h-[100dvh] overflow-y-auto`}>
+          <DialogHeader className="px-4 pt-4 pb-1">
+            <DialogTitle className="text-white text-base">
+              <span>{selectedVideo?.cameraName}</span>
+              <span> - </span>
+              <span>{selectedVideo && format(new Date(selectedVideo.startTime), "PPP HH:mm:ss")}</span>
             </DialogTitle>
           </DialogHeader>
-          <div className="aspect-video w-full bg-black relative">
+          <div className="w-full bg-black p-2 pt-0">
             {selectedVideo && (
-              <VideoPlayer 
-                src={compatiblePlaybackUrl(selectedVideo.playbackUrl)}
-                controls 
-                autoPlay 
-                className="w-full h-full"
+              <RecordingPlayback
+                key={`${selectedVideo.cameraId}-${selectedVideo.startTime}`}
+                main={{
+                  streamUrl: compatiblePlaybackUrl(selectedVideo.playbackUrl) ?? "",
+                  downloadUrl: selectedVideo.playbackUrl ?? undefined,
+                  startTime: selectedVideo.startTime,
+                }}
+                tele={selectedTele ? {
+                  streamUrl: compatiblePlaybackUrl(selectedTele.playbackUrl) ?? "",
+                  downloadUrl: selectedTele.playbackUrl ?? undefined,
+                  startTime: selectedTele.startTime,
+                } : undefined}
               />
             )}
           </div>

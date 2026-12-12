@@ -64,6 +64,7 @@ const cameraSchema = z.object({
   password: z.string().optional(),
   recordingMode: z.enum(["continuous", "motion", "off"]),
   retentionDays: z.coerce.number().min(1).max(3650).nullable().optional(),
+  recordTelephoto: z.boolean().default(false),
 }).refine((value) => value.sourceType === "reolink_nvr" || Boolean(value.rtspUrl), {
   message: "Inserisci l'indirizzo RTSP principale",
   path: ["rtspUrl"],
@@ -78,6 +79,9 @@ type NvrCamera = Camera & {
   retentionDays?: number | null
   lastError?: string
   recordingStatus?: string
+  recordTelephoto?: boolean
+  telephotoRecordingStatus?: string
+  telephotoError?: string
 }
 
 type StorageStatus = {
@@ -109,7 +113,7 @@ export default function Settings() {
   const { data: cameras, isLoading: isCamerasLoading } = useGetCameras()
   const [activeTab, setActiveTab] = useState("cameras")
   const [cameraDialogOpen, setCameraDialogOpen] = useState(false)
-  const [editingCamera, setEditingCamera] = useState<Camera | null>(null)
+  const [editingCamera, setEditingCamera] = useState<NvrCamera | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [syncResult, setSyncResult] = useState<{ online: boolean; camerasCount: number } | null>(null)
   const [resetting, setResetting] = useState(false)
@@ -242,6 +246,7 @@ export default function Settings() {
         password: "",
         recordingMode: cam.recordingMode || "continuous",
         retentionDays: cam.retentionDays ?? null,
+        recordTelephoto: cam.recordTelephoto === true,
       })
     } else {
       setEditingCamera(null)
@@ -251,7 +256,7 @@ export default function Settings() {
         channel: nextCh, name: `Camera ${nextCh}`, recordingEnabled: true,
         motionDetection: true, sourceType: "standalone", rtspUrl: "",
         subStreamUrl: "", username: "admin", password: "",
-        recordingMode: "continuous", retentionDays: null,
+        recordingMode: "continuous", retentionDays: null, recordTelephoto: false,
       })
     }
     setCameraDialogOpen(true)
@@ -700,6 +705,23 @@ export default function Settings() {
                           </FormControl>
                         </FormItem>
                       )} />
+
+                      {camForm.watch("sourceType") === "reolink_nvr" && (
+                        <FormField control={camForm.control} name="recordTelephoto" render={({ field }) => (
+                          <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border/50 p-3 shadow-sm bg-background/50">
+                            <div className="space-y-0.5">
+                              <FormLabel>Registra anche la lente zoom</FormLabel>
+                              <FormDescription className="text-xs">Per telecamere a doppia lente (es. TrackMix): registra anche il flusso zoom/autotrack per la riproduzione affiancata. Occupa circa il doppio dello spazio.</FormDescription>
+                              {editingCamera?.recordTelephoto && editingCamera.telephotoRecordingStatus && (
+                                <p className="text-xs text-muted-foreground">Stato lente zoom: <span translate="no">{editingCamera.telephotoRecordingStatus}</span>{editingCamera.telephotoError ? ` — ${editingCamera.telephotoError}` : ""}</p>
+                              )}
+                            </div>
+                            <FormControl>
+                              <Switch checked={field.value} onCheckedChange={field.onChange} />
+                            </FormControl>
+                          </FormItem>
+                        )} />
+                      )}
 
                       <FormField control={camForm.control} name="motionDetection" render={({ field }) => (
                         <FormItem className="flex flex-row items-center justify-between rounded-lg border border-border/50 p-3 shadow-sm bg-background/50">

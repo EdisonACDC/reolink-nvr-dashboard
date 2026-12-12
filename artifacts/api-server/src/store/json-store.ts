@@ -35,6 +35,8 @@ export interface Camera {
   password?: string;
   recordingMode?: "continuous" | "motion" | "off";
   retentionDays?: number | null;
+  /** TrackMix e simili: registra anche la seconda lente (flusso autotrack). */
+  recordTelephoto?: boolean;
   createdAt: string;
   updatedAt: string;
 }

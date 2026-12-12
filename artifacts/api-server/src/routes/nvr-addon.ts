@@ -8,7 +8,7 @@ import {
   getStorageStatus,
   listRecordedFiles,
   listStorageLocations,
-  recorderCameraError,
+  recorderCameraError, recorderTelephotoStatus, recorderTelephotoError,
   recorderCameraStatus,
   recordingFilePath,
   updateStorageConfig,
@@ -46,6 +46,7 @@ interface CameraSourceFields {
   password?: string;
   recordingMode?: "continuous" | "motion" | "off";
   retentionDays?: number | null;
+  recordTelephoto?: boolean;
 }
 
 function cameraSourceFields(body: unknown): CameraSourceFields {
@@ -71,6 +72,7 @@ function cameraSourceFields(body: unknown): CameraSourceFields {
     password: typeof value.password === "string" ? value.password : undefined,
     recordingMode,
     retentionDays,
+    recordTelephoto: typeof value.recordTelephoto === "boolean" ? value.recordTelephoto : undefined,
   };
 }
 
@@ -95,6 +97,9 @@ function cameraResponse(camera: ReturnType<typeof jsonStore.getCameraById>) {
     recordingMode: camera.recordingMode || (camera.recordingEnabled ? "continuous" : "off"),
     retentionDays: camera.retentionDays ?? null,
     lastError: recorderCameraError(camera.id),
+    recordTelephoto: camera.recordTelephoto === true,
+    telephotoRecordingStatus: recorderTelephotoStatus(camera.id),
+    telephotoError: recorderTelephotoError(camera.id),
   };
 }
 
@@ -328,6 +333,7 @@ router.post("/nvr/cameras", (req, res): void => {
     password: source.password ?? "",
     recordingMode: source.recordingMode ?? "continuous",
     retentionDays: source.retentionDays ?? null,
+    recordTelephoto: source.recordTelephoto ?? false,
   });
   res.status(201).json(cameraResponse(camera));
 });
@@ -352,6 +358,7 @@ router.put("/nvr/cameras/:id", (req, res): void => {
     password: source.password || undefined,
     recordingMode: source.recordingMode,
     retentionDays: source.retentionDays,
+    recordTelephoto: source.recordTelephoto,
   });
   if (!camera) { res.status(404).json({ error: "Camera not found" }); return; }
   res.json(cameraResponse(camera));

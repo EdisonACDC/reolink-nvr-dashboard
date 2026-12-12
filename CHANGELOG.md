@@ -1,3 +1,11 @@
+## 2.0.0-beta.14
+
+- **Doppia lente (TrackMix)**: nuova opzione per telecamera "Registra anche la lente zoom". Registra anche il flusso zoom/autotrack in una cartella a parte; occupa circa il doppio dello spazio.
+- File di entrambe le lenti tagliati agli stessi orari (ogni 5 minuti esatti), così i filmati si abbinano con precisione.
+- **Riproduzione affiancata e sincronizzata**: panoramica e zoom nello stesso istante, con una sola barra (play/pausa, ±10 s, ricerca, velocità 0,5×–8×, audio, schermo intero) e pulsante per passare a una sola lente. Nell'elenco il segno "2 lenti" indica i filmati abbinati. Sul telefono le lenti sono una sopra l'altra.
+- **Zoom digitale** su ogni lente, indipendente: rotella e trascinamento sul PC, pizzico a due dita e trascinamento sul telefono, doppio clic/tocco per 2,5× o per tornare a 1×, pulsanti + / − / 1×.
+- Dopo una pausa e una ricerca il video non riparte più da solo.
+
 ## 2.0.0-beta.13
 
 - La dashboard non va più in crash ("Failed to execute 'removeChild' on 'Node'") quando Chrome la traduce automaticamente in italiano: React ignora i testi già sostituiti dal traduttore invece di bloccare l'interfaccia. Si vedeva aprendo e chiudendo un filmato con la traduzione attiva.

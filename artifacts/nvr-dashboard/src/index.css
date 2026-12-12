@@ -220,6 +220,30 @@
 .nvr-camera-area { width: 100%; min-width: 0; max-width: 100%; position: relative; background: black; min-height: 280px; aspect-ratio: 16 / 9; }
 .nvr-video-player { position: absolute; inset: 0; background: black; overflow: hidden; }
 .nvr-video-element { width: 100%; height: 100%; object-fit: contain; }
+.nvr-video-label { position: absolute; top: 8px; left: 8px; z-index: 16; padding: 2px 8px; border-radius: 999px; background: #000a; color: #fff; font-size: 12px; pointer-events: none; }
+.nvr-zoom-controls { position: absolute; top: 8px; right: 8px; z-index: 16; display: flex; align-items: center; gap: 4px; padding: 3px; border-radius: 10px; background: #000a; color: #fff; font-size: 12px; }
+.nvr-zoom-controls button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; }
+.nvr-zoom-controls button:hover:not(:disabled) { background: #fff2; }
+.nvr-zoom-controls button:disabled { opacity: .35; }
+.nvr-playback { display: flex; flex-direction: column; gap: 8px; width: 100%; background: #000; }
+.nvr-playback:fullscreen { height: 100vh; padding: 8px; }
+.nvr-playback-grid { display: grid; grid-template-columns: 1fr; gap: 6px; flex: 1; min-height: 0; }
+.nvr-playback-grid.is-split { grid-template-columns: 1fr; }
+@media (min-width: 900px) { .nvr-playback-grid.is-split { grid-template-columns: 1fr 1fr; } }
+.nvr-playback:fullscreen .nvr-playback-grid.is-split { grid-template-columns: 1fr 1fr; }
+.nvr-playback-cell { position: relative; aspect-ratio: 16 / 9; background: #000; border-radius: 8px; overflow: hidden; }
+.nvr-playback:fullscreen .nvr-playback-cell { aspect-ratio: auto; height: 100%; }
+.nvr-playback-gap { position: absolute; inset: auto 8px 8px 8px; z-index: 17; padding: 6px 10px; border-radius: 8px; background: #000c; color: #ddd; font-size: 12px; text-align: center; }
+.nvr-playback-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; background: #111; color: #eee; font-size: 13px; }
+.nvr-playback-bar button, .nvr-playback-bar a { display: inline-grid; place-items: center; position: relative; min-width: 36px; height: 36px; border-radius: 8px; }
+.nvr-playback-bar button:hover, .nvr-playback-bar a:hover { background: #fff1; }
+.nvr-playback-bar button.is-primary { background: hsl(var(--primary) / .2); color: hsl(var(--primary)); }
+.nvr-playback-bar a.has-badge span { position: absolute; right: 3px; bottom: 2px; font-size: 9px; font-weight: 700; }
+.nvr-playback-bar input[type=range] { flex: 1 1 160px; min-width: 120px; accent-color: hsl(var(--primary)); }
+.nvr-playback-bar select { height: 32px; border-radius: 8px; background: #000; border: 1px solid #333; padding: 0 6px; }
+.nvr-playback-time { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+.nvr-playback-time.is-muted { opacity: .6; font-size: 12px; }
+.nvr-zoom-controls span { min-width: 34px; text-align: center; font-variant-numeric: tabular-nums; }
 .nvr-video-message { position: absolute; inset: 0; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 75px 12px 14px; background: #090909ed; color: #ddd; text-align: center; font-size: 13px; overflow-y: auto; overflow-wrap: anywhere; }
 .nvr-video-retry { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 1px solid #666; border-radius: 8px; color: white; flex-shrink: 0; }
 .nvr-status-bar { min-height: 64px; flex-shrink: 0; }
