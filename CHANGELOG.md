@@ -1,3 +1,11 @@
+## 2.0.0-beta.16
+
+- **Barra oraria delle 24 ore** sopra l'elenco: una riga per telecamera con i tratti registrati, l'ora attuale e il punto in riproduzione. Un clic o un tocco avvia la riproduzione da quell'istante; passando sopra si vede l'orario.
+- **Vai all'orario**: si scrive l'ora (anche con i secondi) e si preme Riproduci. Se in quel momento non si registrava, parte il primo filmato successivo.
+- Si parte subito da qualsiasi punto del file: il server converte a partire da quell'istante invece che dall'inizio. La barra del lettore copre tutti i 5 minuti del file, indietro compreso.
+- **Riproduzione continua**: alla fine di un file si passa da soli al successivo; nuovi pulsanti filmato precedente / successivo.
+- Indicatore di caricamento durante i salti; la pausa viene mantenuta dopo un salto.
+
 ## 2.0.0-beta.15
 
 - **Lente zoom letta direttamente dalla telecamera.** L'NVS8 non fornisce in RTSP la seconda lente delle TrackMix: per il canale 1 restituiva la vista grandangolare di un'altra telecamera, per il canale 2 un errore 404. Nuovi campi nella telecamera: "IP diretto della telecamera (lente zoom)", con utente e password facoltativi (vuoti = quelli dell'NVR). Con l'IP impostato, registrazione e diretta della lente zoom usano `Preview_01_autotrack` della telecamera.

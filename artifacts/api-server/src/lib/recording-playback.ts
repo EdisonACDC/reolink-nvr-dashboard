@@ -31,13 +31,17 @@ function stop(key: string, state: Playback) {
 
 // H.265 originals remain untouched. A bounded, temporary H.264 viewing copy
 // supports iOS/Android/desktop through the same authenticated HA ingress.
-export function pollRecordingPlayback(filePath: string, filename: string): {
+// startSeconds lets the viewer jump to a moment of the file (timeline/clock):
+// ffmpeg seeks before decoding, so playback starts in a couple of seconds
+// instead of converting the whole file up to that point.
+export function pollRecordingPlayback(filePath: string, filename: string, startSeconds = 0): {
   status: "starting" | "ready" | "failed" | "missing" | "busy";
   filePath?: string;
 } {
   if (!/^(index\.m3u8|segment-\d{6}\.ts)$/.test(filename)) return { status: "missing" };
   const stats = fs.statSync(filePath);
-  const key = `${filePath}:${stats.size}:${stats.mtimeMs}`;
+  const start = Math.max(0, Math.floor(startSeconds) || 0);
+  const key = `${filePath}:${start}:${stats.size}:${stats.mtimeMs}`;
   let state = sessions.get(key);
   if (state?.failed && filename === "index.m3u8" && Date.now() - state.touched > 5000) {
     stop(key, state);
@@ -57,7 +61,8 @@ export function pollRecordingPlayback(filePath: string, filename: string): {
     }
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "reolink-playback-"));
     const child = spawn("ffmpeg", [
-      "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2", "-i", filePath,
+      "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2",
+      ...(start > 0 ? ["-ss", String(start)] : []), "-i", filePath,
       "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", "ultrafast",
       "-vf", "scale=w='min(1280,iw)':h=-2,fps=15,format=yuv420p",
       "-threads", "2", "-crf", "25", "-g", "30", "-sc_threshold", "0",
@@ -87,10 +92,13 @@ export function pollRecordingPlayback(filePath: string, filename: string): {
 }
 // The dashboard calls this when a viewer closes, so the slot is free at once
 // instead of after ABANDONED_MS.
-export function releaseRecordingPlayback(filePath: string): boolean {
+export function releaseRecordingPlayback(filePath: string, startSeconds?: number): boolean {
+  const prefix = startSeconds === undefined
+    ? `${filePath}:`
+    : `${filePath}:${Math.max(0, Math.floor(startSeconds) || 0)}:`;
   let released = false;
   for (const [key, state] of [...sessions]) {
-    if (key.startsWith(`${filePath}:`)) { stop(key, state); released = true; }
+    if (key.startsWith(prefix)) { stop(key, state); released = true; }
   }
   return released;
 }
