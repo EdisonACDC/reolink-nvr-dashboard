@@ -354,6 +354,28 @@ async function recordingDuration(filePath: string, stats: fs.Stats): Promise<num
   return duration;
 }
 
+const PROBE_CONCURRENCY = 4;
+
+// ffmpeg names segments with the container clock. Add-on containers run in UTC
+// unless TZ is set, so the name is read in that same zone and returned as an
+// absolute instant; the dashboard converts it to the viewer's local time.
+function recordingStartTime(match: RegExpMatchArray): string {
+  return new Date(`${match[1]}T${match[2]}:${match[3]}:${match[4]}`).toISOString();
+}
+
+async function mapWithConcurrency<T, R>(items: T[], limit: number, worker: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await worker(items[index]);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
 export async function listRecordedFiles(cameraId?: number, date?: string) {
   const config = jsonStore.getStorageConfig();
   const root = recordingsRoot(config);
@@ -361,29 +383,36 @@ export async function listRecordedFiles(cameraId?: number, date?: string) {
   const nvr = jsonStore.getNvrConfig();
   const cameras = nvr ? jsonStore.getCameras(nvr.id) : [];
   const selected = cameraId ? cameras.filter((c) => c.id === cameraId) : cameras;
-  let id = 1;
-  const result: Array<Record<string, unknown>> = [];
+  const candidates: Array<{ camera: (typeof selected)[number]; name: string; filePath: string; stats: fs.Stats; startTime: string }> = [];
   for (const camera of selected) {
     const directory = path.join(root, `camera-${camera.id}`);
     if (!fs.existsSync(directory)) continue;
     for (const entry of fs.readdirSync(directory, { withFileTypes: true }).sort((a, b) => b.name.localeCompare(a.name))) {
       const match = entry.name.match(/^(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.mp4$/);
       if (!entry.isFile() || !match || date && match[1] !== date) continue;
-      const startTime = new Date(`${match[1]}T${match[2]}:${match[3]}:${match[4]}`).toISOString();
-      const stats = fs.statSync(path.join(directory, entry.name));
+      const startTime = recordingStartTime(match);
       const filePath = path.join(directory, entry.name);
+      const stats = fs.statSync(filePath);
       if (stats.size < 1024 || incompleteFile(filePath)) continue;
-      const duration = await recordingDuration(filePath, stats);
-      if (duration === null) continue;
-      result.push({
-        id: id++, cameraId: camera.id, cameraName: camera.name,
-        startTime,
-        endTime: new Date(new Date(startTime).getTime() + duration * 1000).toISOString(),
-        duration, fileSize: stats.size, type: "continuous",
-        playbackUrl: `./api/recordings/play/${camera.id}?file=${encodeURIComponent(entry.name)}`,
-      });
+      candidates.push({ camera, name: entry.name, filePath, stats, startTime });
     }
   }
+  // FFprobe one file at a time made the first listing of a day take 10+ s
+  // (≈300 files per camera). Probe a few in parallel, keeping the order.
+  const durations = await mapWithConcurrency(candidates, PROBE_CONCURRENCY, item => recordingDuration(item.filePath, item.stats));
+  let id = 1;
+  const result: Array<Record<string, unknown>> = [];
+  candidates.forEach((item, index) => {
+    const duration = durations[index];
+    if (duration === null) return;
+    result.push({
+      id: id++, cameraId: item.camera.id, cameraName: item.camera.name,
+      startTime: item.startTime,
+      endTime: new Date(new Date(item.startTime).getTime() + duration * 1000).toISOString(),
+      duration, fileSize: item.stats.size, type: "continuous",
+      playbackUrl: `./api/recordings/play/${item.camera.id}?file=${encodeURIComponent(item.name)}`,
+    });
+  });
   return result;
 }
 
