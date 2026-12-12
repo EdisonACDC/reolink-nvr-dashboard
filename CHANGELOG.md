@@ -1,3 +1,8 @@
+## 2.0.0-beta.15
+
+- **Lente zoom letta direttamente dalla telecamera.** L'NVS8 non fornisce in RTSP la seconda lente delle TrackMix: per il canale 1 restituiva la vista grandangolare di un'altra telecamera, per il canale 2 un errore 404. Nuovi campi nella telecamera: "IP diretto della telecamera (lente zoom)", con utente e password facoltativi (vuoti = quelli dell'NVR). Con l'IP impostato, registrazione e diretta della lente zoom usano `Preview_01_autotrack` della telecamera.
+- La password della telecamera non viene mai restituita al browser ed è nascosta negli errori. Lasciando il campo vuoto resta quella salvata.
+
 ## 2.0.0-beta.14
 
 - **Doppia lente (TrackMix)**: nuova opzione per telecamera "Registra anche la lente zoom". Registra anche il flusso zoom/autotrack in una cartella a parte; occupa circa il doppio dello spazio.

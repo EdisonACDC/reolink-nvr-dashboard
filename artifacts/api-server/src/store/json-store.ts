@@ -37,6 +37,11 @@ export interface Camera {
   retentionDays?: number | null;
   /** TrackMix e simili: registra anche la seconda lente (flusso autotrack). */
   recordTelephoto?: boolean;
+  /** IP/host della telecamera a doppia lente, per leggere la lente zoom
+   *  direttamente (molti NVR non la rendono disponibile in RTSP). */
+  telephotoHost?: string;
+  telephotoUsername?: string;
+  telephotoPassword?: string;
   createdAt: string;
   updatedAt: string;
 }

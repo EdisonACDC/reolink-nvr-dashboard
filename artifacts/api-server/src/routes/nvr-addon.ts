@@ -47,6 +47,9 @@ interface CameraSourceFields {
   recordingMode?: "continuous" | "motion" | "off";
   retentionDays?: number | null;
   recordTelephoto?: boolean;
+  telephotoHost?: string;
+  telephotoUsername?: string;
+  telephotoPassword?: string;
 }
 
 function cameraSourceFields(body: unknown): CameraSourceFields {
@@ -73,6 +76,9 @@ function cameraSourceFields(body: unknown): CameraSourceFields {
     recordingMode,
     retentionDays,
     recordTelephoto: typeof value.recordTelephoto === "boolean" ? value.recordTelephoto : undefined,
+    telephotoHost: typeof value.telephotoHost === "string" ? value.telephotoHost.trim().replace(/^rtsps?:\/\//i, "").replace(/^https?:\/\//i, "").replace(/\/.*$/, "") : undefined,
+    telephotoUsername: typeof value.telephotoUsername === "string" ? value.telephotoUsername.trim() : undefined,
+    telephotoPassword: typeof value.telephotoPassword === "string" ? value.telephotoPassword : undefined,
   };
 }
 
@@ -98,6 +104,9 @@ function cameraResponse(camera: ReturnType<typeof jsonStore.getCameraById>) {
     retentionDays: camera.retentionDays ?? null,
     lastError: recorderCameraError(camera.id),
     recordTelephoto: camera.recordTelephoto === true,
+    telephotoHost: camera.telephotoHost || "",
+    telephotoUsername: camera.telephotoUsername || "",
+    hasTelephotoPassword: Boolean(camera.telephotoPassword),
     telephotoRecordingStatus: recorderTelephotoStatus(camera.id),
     telephotoError: recorderTelephotoError(camera.id),
   };
@@ -334,6 +343,9 @@ router.post("/nvr/cameras", (req, res): void => {
     recordingMode: source.recordingMode ?? "continuous",
     retentionDays: source.retentionDays ?? null,
     recordTelephoto: source.recordTelephoto ?? false,
+    telephotoHost: source.telephotoHost ?? "",
+    telephotoUsername: source.telephotoUsername ?? "",
+    telephotoPassword: source.telephotoPassword ?? "",
   });
   res.status(201).json(cameraResponse(camera));
 });
@@ -359,6 +371,10 @@ router.put("/nvr/cameras/:id", (req, res): void => {
     recordingMode: source.recordingMode,
     retentionDays: source.retentionDays,
     recordTelephoto: source.recordTelephoto,
+    telephotoHost: source.telephotoHost,
+    telephotoUsername: source.telephotoUsername,
+    // Vuoto = mantieni la password salvata (non viene mai restituita al browser).
+    telephotoPassword: source.telephotoPassword || undefined,
   });
   if (!camera) { res.status(404).json({ error: "Camera not found" }); return; }
   res.json(cameraResponse(camera));

@@ -65,6 +65,9 @@ const cameraSchema = z.object({
   recordingMode: z.enum(["continuous", "motion", "off"]),
   retentionDays: z.coerce.number().min(1).max(3650).nullable().optional(),
   recordTelephoto: z.boolean().default(false),
+  telephotoHost: z.string().optional(),
+  telephotoUsername: z.string().optional(),
+  telephotoPassword: z.string().optional(),
 }).refine((value) => value.sourceType === "reolink_nvr" || Boolean(value.rtspUrl), {
   message: "Inserisci l'indirizzo RTSP principale",
   path: ["rtspUrl"],
@@ -82,6 +85,9 @@ type NvrCamera = Camera & {
   recordTelephoto?: boolean
   telephotoRecordingStatus?: string
   telephotoError?: string
+  telephotoHost?: string
+  telephotoUsername?: string
+  hasTelephotoPassword?: boolean
 }
 
 type StorageStatus = {
@@ -247,6 +253,9 @@ export default function Settings() {
         recordingMode: cam.recordingMode || "continuous",
         retentionDays: cam.retentionDays ?? null,
         recordTelephoto: cam.recordTelephoto === true,
+        telephotoHost: cam.telephotoHost || "",
+        telephotoUsername: cam.telephotoUsername || "",
+        telephotoPassword: "",
       })
     } else {
       setEditingCamera(null)
@@ -257,6 +266,7 @@ export default function Settings() {
         motionDetection: true, sourceType: "standalone", rtspUrl: "",
         subStreamUrl: "", username: "admin", password: "",
         recordingMode: "continuous", retentionDays: null, recordTelephoto: false,
+        telephotoHost: "", telephotoUsername: "", telephotoPassword: "",
       })
     }
     setCameraDialogOpen(true)
@@ -721,6 +731,33 @@ export default function Settings() {
                             </FormControl>
                           </FormItem>
                         )} />
+                      )}
+
+                      {camForm.watch("sourceType") === "reolink_nvr" && camForm.watch("recordTelephoto") && (
+                        <div className="space-y-3 rounded-lg border border-border/50 p-3 bg-background/50">
+                          <p className="text-xs text-muted-foreground">Molti NVR Reolink non forniscono la lente zoom in RTSP. Indica l'IP della telecamera per leggerla direttamente. Utente e password vuoti = gli stessi dell'NVR.</p>
+                          <FormField control={camForm.control} name="telephotoHost" render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>IP diretto della telecamera (lente zoom)</FormLabel>
+                              <FormControl><Input placeholder="es. 192.168.1.6" {...field} value={field.value ?? ""} /></FormControl>
+                              <FormDescription className="text-xs">Vuoto = prova a leggerla dall'NVR.</FormDescription>
+                            </FormItem>
+                          )} />
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <FormField control={camForm.control} name="telephotoUsername" render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Utente telecamera</FormLabel>
+                                <FormControl><Input autoComplete="off" placeholder="come NVR" {...field} value={field.value ?? ""} /></FormControl>
+                              </FormItem>
+                            )} />
+                            <FormField control={camForm.control} name="telephotoPassword" render={({ field }) => (
+                              <FormItem>
+                                <FormLabel>Password telecamera</FormLabel>
+                                <FormControl><Input type="password" autoComplete="new-password" placeholder={editingCamera?.hasTelephotoPassword ? "salvata (lascia vuoto per non cambiarla)" : "come NVR"} {...field} value={field.value ?? ""} /></FormControl>
+                              </FormItem>
+                            )} />
+                          </div>
+                        </div>
                       )}
 
                       <FormField control={camForm.control} name="motionDetection" render={({ field }) => (
