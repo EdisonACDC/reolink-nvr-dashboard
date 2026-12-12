@@ -1,3 +1,7 @@
+## 2.0.0-beta.13
+
+- La dashboard non va più in crash ("Failed to execute 'removeChild' on 'Node'") quando Chrome la traduce automaticamente in italiano: React ignora i testi già sostituiti dal traduttore invece di bloccare l'interfaccia. Si vedeva aprendo e chiudendo un filmato con la traduzione attiva.
+
 ## 2.0.0-beta.12
 
 - Riproduzione dei filmati al primo clic: su Chrome e Android il lettore usa sempre hls.js, che ritenta i segmenti non ancora pronti. Prima Chrome dichiarava supporto HLS nativo e il video finiva subito in "Video non disponibile"; serviva premere Riprova. Safari e l'app Home Assistant su iPhone continuano a usare il lettore nativo, con un nuovo tentativo automatico.
