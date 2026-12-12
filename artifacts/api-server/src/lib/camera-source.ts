@@ -50,6 +50,22 @@ export function cameraRtspUrls(
   const channel = String(camera.channel).padStart(2, "0");
   const prefix = `rtsp://${username}:${password}@${cleanHost(config.host)}:${config.rtspPort}`;
 
+  // Lente zoom letta direttamente dalla telecamera (TrackMix e simili): molti
+  // NVR Reolink non la espongono in RTSP o restituiscono un altro canale.
+  if (quality === "autotrack" && camera.telephotoHost?.trim()) {
+    const user = encodeURIComponent(camera.telephotoUsername || config.username);
+    const pass = encodeURIComponent(camera.telephotoPassword || config.password);
+    const host = cleanHost(camera.telephotoHost).replace(/:\d+$/, "");
+    const direct = `rtsp://${user}:${pass}@${host}:554`;
+    return [
+      `${direct}/Preview_01_autotrack`,
+      `${direct}/h264Preview_01_autotrack`,
+      `${direct}/h265Preview_01_autotrack`,
+      `${direct}/Preview_02_main`,
+      `${direct}/h264Preview_02_main`,
+    ];
+  }
+
   // Manteniamo entrambi i percorsi Reolink, per flussi principali e secondari.
   if (quality === "autotrack") return [
     `${prefix}/Preview_${channel}_autotrack`,
